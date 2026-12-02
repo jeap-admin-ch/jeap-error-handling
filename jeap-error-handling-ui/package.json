@@ -84,7 +84,7 @@
     "@angular-devkit/build-angular": "21.2.30"
   },
   "overrides": {
-    "fast-uri": "4.2.3",
+    "fast-uri": "4.2.4",
     "set-value": "4.1.0",
     "picomatch": "4.0.7"
   },
