@@ -32,8 +32,9 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Tracks the number of messages pending on the dead letter topic (end offset minus committed consumer group
  * offset, summed over all partitions), for display in the UI and as a metric. The count is determined with a
- * short-lived consumer that is never subscribed or assigned to the topic, so it never joins the consumer group
- * used by {@link DeadLetterReactivationRun} or fetches/commits anything - only topic and offset metadata is read.
+ * short-lived consumer with manually assigned partitions. It never subscribes to the topic or joins the consumer
+ * group used by {@link DeadLetterReactivationRun}, and it neither polls nor commits offsets. Only topic and
+ * offset metadata is read.
  */
 @Component
 @Slf4j
