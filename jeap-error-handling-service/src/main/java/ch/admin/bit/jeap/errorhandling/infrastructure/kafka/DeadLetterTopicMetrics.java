@@ -127,6 +127,9 @@ public class DeadLetterTopicMetrics {
             }
             Set<TopicPartition> partitions = new HashSet<>();
             partitionInfos.forEach(info -> partitions.add(new TopicPartition(info.topic(), info.partition())));
+            // Avoid misleading Kafka watermark warnings for unassigned partitions (JEAP-7913).
+            // Manual assignment does not join the consumer group; this consumer never polls or commits.
+            consumer.assign(partitions);
             Map<TopicPartition, Long> endOffsets = consumer.endOffsets(partitions);
             Map<TopicPartition, Long> beginningOffsets = consumer.beginningOffsets(partitions);
             Map<TopicPartition, OffsetAndMetadata> committed = consumer.committed(partitions);

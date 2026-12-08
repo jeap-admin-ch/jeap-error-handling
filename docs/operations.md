@@ -25,6 +25,9 @@ Kafka tool. The count is periodically re-determined and is refreshed immediately
 below) has finished, see [Metrics](#metrics) for the underlying `eh_deadletter_pending_messages` gauge and
 `GET /api/deadletter/count`, which the UI polls.
 
+The count refresh uses manual partition assignment without joining the consumer group, consuming messages or
+committing offsets. It therefore does not trigger consumer group rebalances.
+
 **Kafka connections:** the pending message count is determined with a short-lived Kafka consumer per instance and
 refresh (every 30 seconds by default), see [Configuration](configuration.md#dead-letter-reactivation). Its
 connections are closed again after each refresh, so they do not add to the permanent connection count of the
