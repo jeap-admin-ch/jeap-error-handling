@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [26.3.0] - 2026-12-09
+
+### Dependencies
+- **ch.admin.bit.jeap:jeap-spring-boot-parent**: 42.5.0 → 42.6.0 (minor)
+- **simple-git**: 4.2.0 → 4.2.1 (patch)
+- **@angular-devkit/build-angular**: 21.2.30 → 21.2.32 (patch)
+
 ## [26.2.0] - 2026-12-09
 
 ### Dependencies
