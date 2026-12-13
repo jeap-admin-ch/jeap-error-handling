@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [26.4.0] - 2026-12-13
+
+### Dependencies
+- **ch.admin.bit.jeap:jeap-spring-boot-parent**: 42.6.0 → 42.7.0 (minor)
+- **zone.js**: 0.16.3 → 0.16.4 (patch)
+- **simple-git**: 4.2.1 → 4.3.0 (minor)
+- **sass**: 1.108.2 → 1.109.0 (minor)
+- **node-gyp**: 13.1.0 → 13.2.0 (minor)
+- **@quadrel-enterprise-ui/auth**: 21.2.0 → 21.3.1 (minor)
+
 ## [26.3.0] - 2026-12-09
 
 ### Dependencies
