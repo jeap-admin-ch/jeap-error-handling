@@ -10,6 +10,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Dependencies
 - **ch.admin.bit.jeap:jeap-spring-boot-parent**: 42.7.0 → 43.0.0 (major)
 
+### Changed
+- The transactional outbox (jeap-messaging-outbox 19) always stores message headers, so the property
+  `jeap.messaging.transactional-outbox.headers-enabled` was removed. Retry and discard commands always carry the target headers.
+
 ## [26.4.0] - 2026-12-13
 
 ### Dependencies

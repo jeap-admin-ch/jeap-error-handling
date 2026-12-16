@@ -6,7 +6,6 @@ import ch.admin.bit.jeap.errorhandling.infrastructure.persistence.ModulithPublic
 import ch.admin.bit.jeap.messaging.kafka.properties.KafkaProperties;
 import ch.admin.bit.jeap.messaging.kafka.spring.JeapKafkaBeanNames;
 import ch.admin.bit.jeap.messaging.model.Message;
-import ch.admin.bit.jeap.messaging.transactionaloutbox.config.TransactionalOutboxConfigurationProperties;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
 import ch.admin.bit.jeap.modulith.command.discardpublication.DiscardModulithPublicationCommand;
 import ch.admin.bit.jeap.modulith.command.discardpublication.DiscardModulithPublicationCommandPayload;
@@ -30,7 +29,6 @@ class ModulithPublicationCommandSender {
 
     private final Map<String, TransactionalOutbox> outboxesByBeanName;
     private final KafkaProperties kafkaProperties;
-    private final TransactionalOutboxConfigurationProperties outboxProperties;
 
     void retry(Error error) {
         ModulithPublicationData publication = error.getCausingEvent().getModulithPublication();
@@ -49,15 +47,11 @@ class ModulithPublicationCommandSender {
     }
 
     private void sendCommand(TransactionalOutbox outbox, Message command, String topic, Error error) {
-        if (outboxProperties.isHeadersEnabled()) {
-            Headers headers = new RecordHeaders()
-                    .add("jeap_eh_target_service", error.getErrorEventMetadata().getPublisher().getService()
-                            .getBytes(StandardCharsets.UTF_8))
-                    .add("jeap_eh_error_handling_service", kafkaProperties.getServiceName().getBytes(StandardCharsets.UTF_8));
-            outbox.sendMessage(command, null, topic, headers);
-        } else {
-            outbox.sendMessage(command, topic);
-        }
+        Headers headers = new RecordHeaders()
+                .add("jeap_eh_target_service", error.getErrorEventMetadata().getPublisher().getService()
+                        .getBytes(StandardCharsets.UTF_8))
+                .add("jeap_eh_error_handling_service", kafkaProperties.getServiceName().getBytes(StandardCharsets.UTF_8));
+        outbox.sendMessage(command, null, topic, headers);
     }
 
     private TransactionalOutbox outboxFor(ModulithPublicationData publication) {

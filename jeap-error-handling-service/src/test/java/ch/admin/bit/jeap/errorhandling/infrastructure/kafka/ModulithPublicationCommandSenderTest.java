@@ -7,7 +7,6 @@ import ch.admin.bit.jeap.errorhandling.infrastructure.persistence.ModulithPublic
 import ch.admin.bit.jeap.messaging.avro.security.AvroClassSecurity;
 import ch.admin.bit.jeap.messaging.kafka.properties.KafkaProperties;
 import ch.admin.bit.jeap.messaging.transactionaloutbox.outbox.TransactionalOutbox;
-import ch.admin.bit.jeap.messaging.transactionaloutbox.config.TransactionalOutboxConfigurationProperties;
 import org.apache.kafka.common.header.Headers;
 import ch.admin.bit.jeap.modulith.command.discardpublication.DiscardModulithPublicationCommand;
 import ch.admin.bit.jeap.modulith.command.retrypublication.RetryModulithPublicationCommand;
@@ -48,7 +47,6 @@ class ModulithPublicationCommandSenderTest {
     private Error error;
     private CausingEvent causingEvent;
     private FailedEventResender resender;
-    private final TransactionalOutboxConfigurationProperties outboxProperties = new TransactionalOutboxConfigurationProperties();
 
     @BeforeAll
     static void installAvroClassSecurity() {
@@ -57,7 +55,6 @@ class ModulithPublicationCommandSenderTest {
 
     @BeforeEach
     void setUp() {
-        outboxProperties.setHeadersEnabled(true);
         when(kafkaProperties.getDefaultClusterName()).thenReturn("bit");
         causingEvent = org.mockito.Mockito.mock(CausingEvent.class);
         when(causingEvent.getOrigin()).thenReturn(CausingEvent.Origin.MODULITH_PUBLICATION);
@@ -65,7 +62,7 @@ class ModulithPublicationCommandSenderTest {
         when(error.getCausingEvent()).thenReturn(causingEvent);
         ModulithPublicationCommandSender commandSender = new ModulithPublicationCommandSender(Map.of(
                 "kafkaTransactionalOutbox", defaultOutbox,
-                "awsKafkaTransactionalOutbox", awsOutbox), kafkaProperties, outboxProperties);
+                "awsKafkaTransactionalOutbox", awsOutbox), kafkaProperties);
         resender = new FailedEventResender(kafkaResender, commandSender);
     }
 
@@ -148,25 +145,8 @@ class ModulithPublicationCommandSenderTest {
         ch.admin.bit.jeap.errorhandling.infrastructure.persistence.EventMetadata metadata =
                 org.mockito.Mockito.mock(ch.admin.bit.jeap.errorhandling.infrastructure.persistence.EventMetadata.class);
         when(metadata.getId()).thenReturn("failure-event-id");
-        if (outboxProperties.isHeadersEnabled()) {
-            when(metadata.getPublisher()).thenReturn(EventPublisher.builder().system("test-system").service("source-service").build());
-        }
+        when(metadata.getPublisher()).thenReturn(EventPublisher.builder().system("test-system").service("source-service").build());
         when(error.getErrorEventMetadata()).thenReturn(metadata);
-    }
-
-    @Test
-    void disabledHeadersPreserveLegacyCommandDelivery() {
-        outboxProperties.setHeadersEnabled(false);
-        stubCommandMetadata();
-        useCluster("bit");
-
-        resender.resend(error);
-        resender.discardIfModulith(error, "resolved");
-
-        verify(defaultOutbox).sendMessage(any(RetryModulithPublicationCommand.class), eq("retry-topic"));
-        verify(defaultOutbox).sendMessage(any(DiscardModulithPublicationCommand.class), eq("discard-topic"));
-        verify(defaultOutbox, never()).sendMessage(any(), any(), any(), any());
-        verifyNoInteractions(awsOutbox);
     }
 
     private static void assertTargetHeaders(Headers headers) {
