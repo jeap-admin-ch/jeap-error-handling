@@ -1,107 +1,66 @@
 # AGENTS.md
 
-This file provides guidance for AI coding agents when working with code in this repository.
+Guidance for coding agents working on this repository. To *use* the service, read [README.md](README.md) and
+[docs/](docs/) instead.
 
-## What this is
+jEAP Error Handling Service (EHS) is a library for a self-contained system. It consumes
+`MessageProcessingFailedEvent`s from Kafka, persists the failed messages, retries temporary errors, escalates
+permanent errors to manual tasks and a UI, and can resend the causing event to its topic. Downstream teams build
+their own instance on it. [docs/architecture.md](docs/architecture.md) has the building blocks and the error state
+model, [docs/message-flows.md](docs/message-flows.md) the flows.
 
-jEAP Error Handling Service (EHS) — a Self-Contained System that consumes `MessageProcessingFailedEvent`s from Kafka, persists the failed messages, retries temporary errors, escalates permanent errors to manual tasks / a UI, and can resend the original (causing) event back to its topic. This repo is published as an open-source **library**; downstream teams build their own error service instance depending on it. External contributions are not accepted (see `CONTRIBUTING.md`).
+- `jeap-error-handling-service` holds the Spring Boot backend, packaged as a jar.
+- `jeap-error-handling-ui` is the Angular frontend. Maven builds it with npm and bundles it into the service jar as
+  static resources.
+- `jeap-error-handling-service-instance` is a `pom`-packaged module that depends on the service. The license
+  plugins are deliberately disabled there, so instances do not inherit them.
 
-## Modules
-
-- `jeap-error-handling-service` — the Spring Boot backend (all Java domain + infrastructure logic). Packaged as a jar consumed by service instances.
-- `jeap-error-handling-ui` — Angular 21 frontend, built by Maven via npm/`ng build` and bundled into the service jar as static resources.
-- `jeap-error-handling-service-instance` — a thin `pom`-packaging module that depends on the service; the deployable/runnable artifact. License plugins are deliberately disabled here.
-
-## Build & test
-
-```bash
-# Full build (also runs npm ci + ng build for the UI module on first build)
-./mvnw clean install
-
-# Backend only, skip tests
-./mvnw -pl jeap-error-handling-service install -DskipTests
-
-# Single backend test class / method
-./mvnw -pl jeap-error-handling-service test -Dtest=ErrorServiceTest
-./mvnw -pl jeap-error-handling-service test -Dtest=ErrorServiceTest#methodName
-
-# Integration tests (*IT.java) run via failsafe during `verify`/`install`
-./mvnw -pl jeap-error-handling-service verify
-```
-
-UI (run inside `jeap-error-handling-ui/`):
+## Build and test
 
 ```bash
-npm ci
-npm start            # ng serve on localhost:4200 (dev)
-npm test             # Jest
-npm run lint
-npm run build        # ng build with base-href /error-handling/
+./mvnw verify    # full build: backend, UI (npm ci, Jest, production ng build) and all tests
 ```
 
-If npm builds fail due to the npm or node version, use nvm to switch to the latest installed LTS node version.  
+- Maven calls the system `npm`, so the build needs a Node version that matches `engines` in
+  `jeap-error-handling-ui/package.json`.
+- The `Ui*BrowserIT` tests run with `verify` and drive the UI with Playwright against the booted service. They
+  need a local Google Chrome (channel `chrome`, no browser download). [docs/development.md](docs/development.md)
+  shows how to run them alone and how to run the service and UI locally.
+- In `jeap-error-handling-ui/`, `npm start` serves the UI on localhost:4200, `npm test` runs Jest and `npm run lint`
+  lints.
 
-Integration tests use **H2** (migrations in `src/test/resources/db/migration/h2`) and an embedded Kafka/test infra; the Spring test context cache is capped at size 1 (`spring.test.context.cache.maxSize=1`) to limit memory. Production runs on **PostgreSQL** with Flyway migrations in `src/main/resources/db/migration`.
+## Database
 
-## Running locally
+- Production runs on PostgreSQL with the Flyway migrations in `jeap-error-handling-service/src/main/resources/db/migration`.
+- The tests run on H2 in PostgreSQL mode. They skip migrations 1.0.0 and 1.1.0, which are PostgreSQL-specific,
+  and start from the H2 schema in `src/test/resources/db/migration/h2` (`baseline-version: 1.1.0`). Every
+  migration from 1.2.0 on runs on both, so it must be valid SQL for H2 and PostgreSQL.
+- Do not split the migrations into database-specific folders. Instances would have to change their Flyway
+  location, which is a breaking change.
 
-See `README.md`: publish a local snapshot, then drive it from the `jme-messaging-example` project (Docker stack + OAuth-Mock server). Start the service under profile `local-ui` and run the UI with `ng serve` against it.
+## Rules for the code
 
-## Architecture / core flow
-
-The central entity is `infrastructure/persistence/Error.java` and its `ErrorState` enum, which drives the entire lifecycle. States carry `deleteAllowed` / `retryAllowed` flags:
-`TEMPORARY_RETRY_PENDING`, `SEND_TO_MANUALTASK`, `PERMANENT`, `TEMPORARY_RETRIED`, `RESOLVE_ON_MANUALTASK`, `PERMANENT_RETRIED`, `DELETE_ON_MANUALTASK`, `DELETED`.
-
-Inbound path (`infrastructure/kafka`):
-1. `MessageProcessingFailedEventListener` consumes the failed-event from Kafka. It classifies thrown exceptions into `RecoverableEhsProcessingException` (transient DB/lock/read-only — triggers Kafka retry) vs `FatalEhsProcessingException` (routed to the dead-letter topic, configured by `jeap.errorhandling.deadLetterTopicName`). See `ExceptionCauseChainChecker`.
-2. `ErrorEventHandler` → `ErrorFactory` builds and persists the `Error` plus its `CausingEvent`.
-
-Decision/retry path (`domain`):
-- `ErrorService` is the transactional orchestrator. `handleTemporaryError` asks the `ResendingStrategy` (`domain/resend/strategy`, `DefaultResendingStrategy`) whether/when to retry based on retry count; either schedules a resend or escalates to a permanent error.
-- `domain/resend/scheduler/ResendScheduler` (ShedLock `@Scheduled`) picks up due `ScheduledResend` rows and uses `KafkaFailedEventResender` to republish the original causing event to its cluster/topic (`ResendClusterProvider`).
-- Permanent errors create manual tasks via `TaskFactory` (`domain/manualtask`) and the external task-management service (`infrastructure/manualtask/TaskManagementClient`). `TasksSynchronize` (scheduled) reconciles task state.
-
-Cross-cutting domains: `domain/group` (groups related errors into issues, optional Jira issue creation via `infrastructure/jira` + `IssueSummaryGenerator`/`IssueDescriptionGenerator`), `domain/housekeeping` (scheduled deletion of old errors), `domain/metrics` (scheduled Micrometer gauges), `domain/audit` (audit log of UI actions).
-
-Web layer (`web/api`): REST controllers (`ErrorController`, `ErrorGroupController`, `DeadLetterReactivationController`) returning DTOs; search uses JPA Specifications (`*SearchSpecification`). `web/ui` serves the bundled Angular app and frontend config.
-
-Scheduled jobs use **ShedLock** (JDBC lock provider) so only one instance runs each job in a clustered deployment: `ResendScheduler`, `HouseKeepingScheduler`, `TasksSynchronize`, `ErrorHandlingMetricsService`.
-
-## Conventions & gotchas
-
-- Entities use Lombok `@Builder`/`@Getter` with package-private constructors; mutations go through setters that bump a `modified` timestamp. Persistence types live in `infrastructure/persistence`, not in `domain`.
-- Kafka events are Avro; test events are defined as Avro IDL under `src/test/avro` and generated by `jeap-messaging-avro-maven-plugin` at `generate-sources`.
-- Configuration is `@ConfigurationProperties` classes named `*Properties` / `*ConfigProperties`, namespaced under `jeap.errorhandling.*`. Baseline defaults are in `src/main/resources/errorhandlerDefaultProperties.properties`.
-- ShedLock version is pinned in the service pom (5.4.0) to override an older version from the parent — see the comment there before changing it.
-- Consumer-driven contract tests use **Pact** (`au.com.dius.pact`); the provider `publish` goal runs in CI (Jenkins), gated by the `cdct-enable-publishing-local` profile for local runs.
-- The parent is `ch.admin.bit.jeap:jeap-spring-boot-parent`.
+- `Error` (`infrastructure/persistence`) and its `ErrorState` drive the lifecycle. Each state carries
+  `deleteAllowed` and `retryAllowed`.
+- Persistence types live in `infrastructure/persistence`, not in `domain`. Entities use Lombok `@Builder` and
+  `@Getter` with package-private constructors, and their mutations go through setters that update the `modified`
+  timestamp.
+- The EHS must not publish its own failures to its own error topic, which would loop. Its listeners
+  (`AbstractErrorEventListener`) classify exceptions with `ExceptionCauseChainChecker`: `RecoverableEhsProcessingException` (database unavailable, lock,
+  read-only transaction) retries the consumption, `FatalEhsProcessingException` goes to the dead letter topic.
+- `ResendScheduler`, `HouseKeepingScheduler`, `TasksSynchronize` and `DeadLetterOffsetKeepAlive` run under ShedLock
+  (`@SchedulerLock`), so only one instance runs each job. The metrics sampling in `ErrorHandlingMetricsService`
+  is not locked: every instance updates its own gauges.
+- Configuration properties live under `jeap.errorhandling.*` in `*Properties` / `*ConfigProperties` classes. The
+  defaults are in `src/main/resources/errorhandlerDefaultProperties.properties`.
+- The service pom pins `shedlock.version` above the parent's. Read the comment there before changing it.
+- Test events are Avro IDL under `src/test/avro`, generated by `jeap-messaging-avro-maven-plugin`.
+- Pact provider results are published only by the Jenkins build. Local builds publish only with the profile
+  `cdct-enable-publishing-local`.
+- The failsafe plugin caps the Spring test context cache at 1 (`spring.test.context.cache.maxSize`) to limit
+  memory.
 
 ## Documentation
 
-- The documentation lives in `docs/`, indexed from the "Documentation" section of [README.md](./README.md).
-- **Keep `docs/` up to date with every change.** A change to a configuration property, a REST endpoint, an
-  error state, a metric or the UI is only complete once the corresponding page in `docs/` has been updated —
-  and a new page has been linked from the README index.
-- `README.md` and everything in `docs/` is published to the Docusaurus site at https://jeap-admin-ch.github.io,
-  which assembles the README and `docs/` of every jEAP repository. The markdown must therefore be **valid MDX**
-  (MDX v3, as used by Docusaurus v3):
-  - `<` and `{` outside of fenced code blocks and inline code spans are parsed as JSX and break the site build.
-    Always wrap placeholders such as `<system>-messageprocessing-deadletter`, `{traceId}` or generic types in
-    backticks or put them in a code fence.
-  - HTML comments (`<!-- ... -->`) are not valid MDX; use `{/* ... */}` inside a JSX context, or omit them.
-- The site builds with `onBrokenLinks: 'throw'`, so relative links between documents and their `#anchors` must
-  resolve. Anchors are slugged by github-slugger: lowercased, punctuation removed, each remaining whitespace
-  character replaced by a hyphen — avoid headings that produce surprising slugs (`A / B` becomes `a--b`).
-- The site adds its own front matter (`sidebar_position`, categories), so do not add generator-specific front
-  matter to the sources. `getting-started.md` is automatically pinned first in the sidebar.
-
-## Versioning 
-
-- Semantic Versioning; all changes documented in [CHANGELOG.md](./CHANGELOG.md) (Keep a Changelog format).
-- `setPomVersions.sh` updates the version across all module POMs.
-- When working on a feature branch, increase the version to `x.y.z-SNAPSHOT` in the POMs.
-- Always keep the -SNAPSHOT postfix in the POMs, CI will remove it when releasing a version. Do not use the SNAPSHOT postfix in other places (CHANGELOG, publiccode.yml etc)
-- Keep changelog entries concise and to the point, follow existing patterns
-- Keep commit messages short, use the JIRA ID from the branch name as a prefix, do not use conventional commits (for example: "JEAP-1234 Added feature X")
-- When bumping the version, also update the changelog, and update version/date in `publiccode.yml`.
-- When the version on a feature branch has not yet been bumped compared to master, ask the user if a major, minor or patch version bump should be performed, and update the version accordingly.
+`docs/` is indexed from the README. A change to a configuration property, a REST endpoint, an error state, a
+metric or the UI is complete only once its page in `docs/` is updated, and a new page is linked from the README.
