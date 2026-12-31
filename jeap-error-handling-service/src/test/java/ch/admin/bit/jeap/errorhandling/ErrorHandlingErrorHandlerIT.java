@@ -122,8 +122,10 @@ class ErrorHandlingErrorHandlerIT extends KafkaIntegrationTestBase {
             producer.send(new ProducerRecord<>(MODULITH_FAILURE_TOPIC, event)).get();
         }
 
+        // The causing event is saved in a transaction of its own before the error referencing it. Waiting for the
+        // error as well keeps clearRepository() from deleting the causing event while the listener still saves it.
         await("Modulith failure is persisted").atMost(THIRTY_SECONDS)
-                .until(() -> causingEventRepository.findByCausingEventId(publicationId).isPresent());
+                .until(() -> errorRepository.countErrorsForCausingEvent(publicationId) == 1);
         CausingEvent causingEvent = causingEventRepository.findByCausingEventId(publicationId).orElseThrow();
         assertEquals(CausingEvent.Origin.MODULITH_PUBLICATION, causingEvent.getOrigin());
         assertEquals(publicationId, causingEvent.getModulithPublication().getPublicationId());
